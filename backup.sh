@@ -26,3 +26,8 @@ tar -czf /root/together-backup/$PUBLIC_BACKUP_FILE -C "$PROJECT_DIR/uploads" .
 echo "Backup completed:"
 echo "  - MongoDB: /root/together-backup/$MONGO_BACKUP_FILE"
 echo "  - Public folder: /root/together-backup/$PUBLIC_BACKUP_FILE"
+
+echo "Deleting old backups..."
+find /root/together-backup -type f -mtime +7 -delete
+
+echo "Finished"
