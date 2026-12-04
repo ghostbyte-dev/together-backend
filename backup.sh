@@ -1,33 +1,38 @@
-set -a
-source /root/together-backend/.env
-set +a
+#!/bin/bash
+set -euo pipefail
 
+PROJECT_DIR="/srv/together-backend"
+DB_CONTAINER="together-db"
 
-# Generate timestamp (format: YYYYMMDD_HHMMSS)
-TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
+MARIADB_BACKUP_FILE="${1:-}"
+PUBLIC_BACKUP_FILE="${2:-}"
 
-PROJECT_DIR="/root/together-backend"
-# Define backup file name
-MARIADB_BACKUP_FILE="backup_$TIMESTAMP.sql.gz"
-PUBLIC_BACKUP_FILE="public_backup_$TIMESTAMP.tar.gz"
+if [[ -z "$MARIADB_BACKUP_FILE" || -z "$PUBLIC_BACKUP_FILE" ]]; then
+  echo "Usage: $0 <mariadb_backup.sql.gz> <public_backup.tar.gz>"
+  exit 1
+fi
 
-/usr/bin/docker exec together-backend-mariadb-1 sh -c "mysqldump \
-  -u$MYSQL_USER \
-  -p$MYSQL_PASSWORD \
-  --databases $MYSQL_DATABASE \
-  | gzip > /$MARIADB_BACKUP_FILE"
+[[ -f "$MARIADB_BACKUP_FILE" ]] || {
+  echo "Not found: $MARIADB_BACKUP_FILE"
+  exit 1
+}
+[[ -f "$PUBLIC_BACKUP_FILE" ]] || {
+  echo "Not found: $PUBLIC_BACKUP_FILE"
+  exit 1
+}
 
-/usr/bin/docker cp together-backend-mariadb-1:/$MARIADB_BACKUP_FILE /root/together-backup/
+read -r -p "This overwrites the current database and uploads. Continue? [y/N] " answer
+[[ "$answer" == "y" ]] || {
+  echo "Aborted."
+  exit 1
+}
 
-/usr/bin/docker exec together-backend-mariadb-1 rm /$MARIADB_BACKUP_FILE
+echo "Restoring MariaDB from $MARIADB_BACKUP_FILE..."
+gunzip <"$MARIADB_BACKUP_FILE" | docker exec -i "$DB_CONTAINER" sh -c \
+  'MYSQL_PWD="$MYSQL_PASSWORD" mariadb -u"$MYSQL_USER"'
 
-tar -czf /root/together-backup/$PUBLIC_BACKUP_FILE -C "$PROJECT_DIR/uploads" .
+echo "Extracting uploads to $PROJECT_DIR/uploads..."
+mkdir -p "$PROJECT_DIR/uploads"
+tar -xzf "$PUBLIC_BACKUP_FILE" -C "$PROJECT_DIR/uploads"
 
-echo "Backup completed:"
-echo "  - MongoDB: /root/together-backup/$MONGO_BACKUP_FILE"
-echo "  - Public folder: /root/together-backup/$PUBLIC_BACKUP_FILE"
-
-echo "Deleting old backups..."
-find /root/together-backup -type f -mtime +7 -delete
-
-echo "Finished"
+echo "Restore completed."
