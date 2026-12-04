@@ -11,7 +11,7 @@ services:
     networks:
       - proxy
       - backend-network
-  mariadb:
+  together-db:
     restart: always
     container_name: together-db
     image: mariadb:10.7
