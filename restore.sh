@@ -13,6 +13,7 @@ if [[ -z "$MARIADB_BACKUP_FILE" || -z "$PUBLIC_BACKUP_FILE" ]]; then
 fi
 
 PROJECT_DIR="/root/together-backend"
+DB_CONTAINER="together-db"
 
 echo "Starting restore..."
 
@@ -22,10 +23,10 @@ docker cp "$MARIADB_BACKUP_FILE" together-backend-mariadb-1:/backup.sql.gz
 
 # Restore database inside container
 echo "Restoring MariaDB database from $MARIADB_BACKUP_FILE..."
-docker exec together-backend-mariadb-1 sh -c "gunzip < /backup.sql.gz | mariadb -u$MYSQL_USER -p$MYSQL_PASSWORD"
+docker exec $DB_CONTAINER sh -c "gunzip < /backup.sql.gz | mariadb -u$MYSQL_USER -p$MYSQL_PASSWORD"
 
 # Remove backup file from container
-docker exec together-backend-mariadb-1 rm /backup.sql.gz
+docker exec $DB_CONTAINER rm /backup.sql.gz
 
 # Extract public folder backup to your project
 echo "Extracting public folder backup $PUBLIC_BACKUP_FILE to $PROJECT_DIR/uploads..."
