@@ -1,36 +1,38 @@
 #!/bin/bash
-set -a
-source /root/together-backend/.env
-set +a
+set -euo pipefail
 
-# Set your backup file names here (or pass as args)
-MARIADB_BACKUP_FILE="$1"
-PUBLIC_BACKUP_FILE="$2"
+PROJECT_DIR="/srv/together-backend"
+DB_CONTAINER="together-db"
+
+MARIADB_BACKUP_FILE="${1:-}"
+PUBLIC_BACKUP_FILE="${2:-}"
 
 if [[ -z "$MARIADB_BACKUP_FILE" || -z "$PUBLIC_BACKUP_FILE" ]]; then
   echo "Usage: $0 <mariadb_backup.sql.gz> <public_backup.tar.gz>"
   exit 1
 fi
 
-PROJECT_DIR="/root/together-backend"
-DB_CONTAINER="together-db"
+[[ -f "$MARIADB_BACKUP_FILE" ]] || {
+  echo "Not found: $MARIADB_BACKUP_FILE"
+  exit 1
+}
+[[ -f "$PUBLIC_BACKUP_FILE" ]] || {
+  echo "Not found: $PUBLIC_BACKUP_FILE"
+  exit 1
+}
 
-echo "Starting restore..."
+read -r -p "This overwrites the current database and uploads. Continue? [y/N] " answer
+[[ "$answer" == "y" ]] || {
+  echo "Aborted."
+  exit 1
+}
 
-# Copy MariaDB backup into container
-echo "Copying MariaDB backup $MARIADB_BACKUP_FILE into container..."
-docker cp "$MARIADB_BACKUP_FILE" together-backend-mariadb-1:/backup.sql.gz
+echo "Restoring MariaDB from $MARIADB_BACKUP_FILE..."
+gunzip <"$MARIADB_BACKUP_FILE" | docker exec -i "$DB_CONTAINER" sh -c \
+  'MYSQL_PWD="$MYSQL_PASSWORD" mariadb -u"$MYSQL_USER"'
 
-# Restore database inside container
-echo "Restoring MariaDB database from $MARIADB_BACKUP_FILE..."
-docker exec $DB_CONTAINER sh -c "gunzip < /backup.sql.gz | mariadb -u$MYSQL_USER -p$MYSQL_PASSWORD"
-
-# Remove backup file from container
-docker exec $DB_CONTAINER rm /backup.sql.gz
-
-# Extract public folder backup to your project
-echo "Extracting public folder backup $PUBLIC_BACKUP_FILE to $PROJECT_DIR/uploads..."
-mkdir -p ./uploads
-tar -xzf "$PUBLIC_BACKUP_FILE" -C $PROJECT_DIR/uploads
+echo "Extracting uploads to $PROJECT_DIR/uploads..."
+mkdir -p "$PROJECT_DIR/uploads"
+tar -xzf "$PUBLIC_BACKUP_FILE" -C "$PROJECT_DIR/uploads"
 
 echo "Restore completed."
