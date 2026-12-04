@@ -2,37 +2,30 @@
 set -euo pipefail
 
 PROJECT_DIR="/srv/together-backend"
+BACKUP_DIR="/srv/together-backup"
 DB_CONTAINER="together-db"
 
-MARIADB_BACKUP_FILE="${1:-}"
-PUBLIC_BACKUP_FILE="${2:-}"
+TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
+MARIADB_BACKUP_FILE="backup_$TIMESTAMP.sql.gz"
+PUBLIC_BACKUP_FILE="public_backup_$TIMESTAMP.tar.gz"
 
-if [[ -z "$MARIADB_BACKUP_FILE" || -z "$PUBLIC_BACKUP_FILE" ]]; then
-  echo "Usage: $0 <mariadb_backup.sql.gz> <public_backup.tar.gz>"
-  exit 1
-fi
+mkdir -p "$BACKUP_DIR"
 
-[[ -f "$MARIADB_BACKUP_FILE" ]] || {
-  echo "Not found: $MARIADB_BACKUP_FILE"
-  exit 1
-}
-[[ -f "$PUBLIC_BACKUP_FILE" ]] || {
-  echo "Not found: $PUBLIC_BACKUP_FILE"
-  exit 1
-}
+# Variables in single quotes are expanded inside the container (from .env),
+# so no sourcing of .env and no password on the host command line.
+docker exec "$DB_CONTAINER" sh -c \
+  'MYSQL_PWD="$MYSQL_PASSWORD" mysqldump -u"$MYSQL_USER" \
+     --single-transaction --routines --triggers \
+     --databases "$MYSQL_DATABASE"' |
+  gzip >"$BACKUP_DIR/$MARIADB_BACKUP_FILE"
 
-read -r -p "This overwrites the current database and uploads. Continue? [y/N] " answer
-[[ "$answer" == "y" ]] || {
-  echo "Aborted."
-  exit 1
-}
+tar -czf "$BACKUP_DIR/$PUBLIC_BACKUP_FILE" -C "$PROJECT_DIR/uploads" .
 
-echo "Restoring MariaDB from $MARIADB_BACKUP_FILE..."
-gunzip <"$MARIADB_BACKUP_FILE" | docker exec -i "$DB_CONTAINER" sh -c \
-  'MYSQL_PWD="$MYSQL_PASSWORD" mariadb -u"$MYSQL_USER"'
+echo "Backup completed:"
+echo "  - MariaDB: $BACKUP_DIR/$MARIADB_BACKUP_FILE"
+echo "  - Uploads: $BACKUP_DIR/$PUBLIC_BACKUP_FILE"
 
-echo "Extracting uploads to $PROJECT_DIR/uploads..."
-mkdir -p "$PROJECT_DIR/uploads"
-tar -xzf "$PUBLIC_BACKUP_FILE" -C "$PROJECT_DIR/uploads"
+echo "Deleting old backups..."
+find "$BACKUP_DIR" -type f -mtime +7 -delete
 
-echo "Restore completed."
+echo "Finished"
